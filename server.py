@@ -25,7 +25,79 @@ app.add_middleware(
 )
 
 
-SUPPORTED_LANGS = {"ar", "fr", "en"}
+# Languages served by Google Translate TTS (same set as the gTTS library).
+SUPPORTED_LANGS = {
+    "ar": "العربية",
+    "fr": "Français",
+    "en": "English",
+    "af": "Afrikaans",
+    "sq": "Shqip",
+    "de": "Deutsch",
+    "am": "አማርኛ",
+    "id": "Bahasa Indonesia",
+    "uk": "Українська",
+    "is": "Íslenska",
+    "it": "Italiano",
+    "pt": "Português (Brasil)",
+    "pt-PT": "Português (Portugal)",
+    "bs": "Bosanski",
+    "bg": "Български",
+    "bn": "বাংলা",
+    "pa": "ਪੰਜਾਬੀ",
+    "my": "မြန်မာ",
+    "pl": "Polski",
+    "ta": "தமிழ்",
+    "th": "ไทย",
+    "tr": "Türkçe",
+    "cs": "Čeština",
+    "te": "తెలుగు",
+    "jw": "Basa Jawa",
+    "gl": "Galego",
+    "km": "ខ្មែរ",
+    "da": "Dansk",
+    "ru": "Русский",
+    "ro": "Română",
+    "zh-CN": "中文 (简体)",
+    "zh-TW": "中文 (繁體)",
+    "yue": "粵語",
+    "si": "සිංහල",
+    "sk": "Slovenčina",
+    "su": "Basa Sunda",
+    "sw": "Kiswahili",
+    "sv": "Svenska",
+    "sr": "Српски",
+    "es": "Español",
+    "fr-CA": "Français (Canada)",
+    "tl": "Filipino",
+    "fi": "Suomi",
+    "vi": "Tiếng Việt",
+    "ca": "Català",
+    "hr": "Hrvatski",
+    "ko": "한국어",
+    "kn": "ಕನ್ನಡ",
+    "la": "Latina",
+    "lv": "Latviešu",
+    "lt": "Lietuvių",
+    "ml": "മലയാളം",
+    "ms": "Bahasa Melayu",
+    "mr": "मराठी",
+    "ne": "नेपाली",
+    "no": "Norsk",
+    "hi": "हिन्दी",
+    "hu": "Magyar",
+    "ha": "Hausa",
+    "nl": "Nederlands",
+    "cy": "Cymraeg",
+    "ja": "日本語",
+    "el": "Ελληνικά",
+    "iw": "עברית",
+    "et": "Eesti",
+    "eu": "Euskara",
+    "gu": "ગુજરાતી",
+    "ur": "اردو",
+}
+_LANG_LOOKUP = {code.lower(): code for code in SUPPORTED_LANGS}
+_LANG_ALIASES = {"he": "iw", "jv": "jw", "fil": "tl", "zh": "zh-CN", "zh-hans": "zh-CN", "zh-hant": "zh-TW", "nb": "no"}
 
 
 class TTSRequest(BaseModel):
@@ -34,14 +106,18 @@ class TTSRequest(BaseModel):
 
 
 def normalize_lang(lang: str) -> str:
-    """Accept "ar", "fr", "en" (case-insensitive, region like "fr-FR" allowed)."""
-    base = (lang or "ar").strip().lower().replace("_", "-").split("-")[0] or "ar"
-    if base not in SUPPORTED_LANGS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"اللغة غير مدعومة: {lang}. اللغات المتاحة: ar, fr, en.",
-        )
-    return base
+    """Map a code such as "fr", "fr-FR", "zh-cn" or "he" to a supported Google TTS code."""
+    key = (lang or "ar").strip().lower().replace("_", "-") or "ar"
+    base = key.split("-")[0]
+    for candidate in (key, base):
+        if candidate in _LANG_LOOKUP:
+            return _LANG_LOOKUP[candidate]
+        if candidate in _LANG_ALIASES:
+            return _LANG_ALIASES[candidate]
+    raise HTTPException(
+        status_code=400,
+        detail=f"اللغة غير مدعومة: {lang}. راجع /api/languages للقائمة الكاملة.",
+    )
 
 
 def split_text_chunks(text: str, max_len: int = 180) -> list[str]:
@@ -94,6 +170,11 @@ def fetch_chunk_mp3(chunk: str, lang: str) -> bytes:
 @app.get("/health")
 def health_check():
     return {"status": "ok", "engine": "google-tts-stream"}
+
+
+@app.get("/api/languages")
+def list_languages():
+    return [{"code": code, "name": name} for code, name in SUPPORTED_LANGS.items()]
 
 
 @app.post("/api/tts")
