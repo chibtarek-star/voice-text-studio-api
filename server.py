@@ -25,9 +25,23 @@ app.add_middleware(
 )
 
 
+SUPPORTED_LANGS = {"ar", "fr", "en"}
+
+
 class TTSRequest(BaseModel):
     text: str
     lang: str = "ar"
+
+
+def normalize_lang(lang: str) -> str:
+    """Accept "ar", "fr", "en" (case-insensitive, region like "fr-FR" allowed)."""
+    base = (lang or "ar").strip().lower().replace("_", "-").split("-")[0] or "ar"
+    if base not in SUPPORTED_LANGS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"اللغة غير مدعومة: {lang}. اللغات المتاحة: ar, fr, en.",
+        )
+    return base
 
 
 def split_text_chunks(text: str, max_len: int = 180) -> list[str]:
@@ -90,7 +104,7 @@ def generate_speech(payload: TTSRequest):
     if len(clean_text) > 5000:
         raise HTTPException(status_code=400, detail="النص طويل جداً (الحد الأقصى 5000 حرف).")
 
-    safe_lang = (payload.lang or "ar").encode("latin-1", errors="ignore").decode("latin-1") or "ar"
+    safe_lang = normalize_lang(payload.lang)
     chunks = split_text_chunks(clean_text, max_len=180)
     audio_parts = bytearray()
 
