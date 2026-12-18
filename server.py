@@ -43,6 +43,81 @@ _session = requests.Session()
 _session.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "*/*"})
 
 
+# Languages served by Google Translate TTS (same set as the gTTS library).
+SUPPORTED_LANGS = {
+    "ar": "العربية",
+    "fr": "Français",
+    "en": "English",
+    "af": "Afrikaans",
+    "sq": "Shqip",
+    "de": "Deutsch",
+    "am": "አማርኛ",
+    "id": "Bahasa Indonesia",
+    "uk": "Українська",
+    "is": "Íslenska",
+    "it": "Italiano",
+    "pt": "Português (Brasil)",
+    "pt-PT": "Português (Portugal)",
+    "bs": "Bosanski",
+    "bg": "Български",
+    "bn": "বাংলা",
+    "pa": "ਪੰਜਾਬੀ",
+    "my": "မြန်မာ",
+    "pl": "Polski",
+    "ta": "தமிழ்",
+    "th": "ไทย",
+    "tr": "Türkçe",
+    "cs": "Čeština",
+    "te": "తెలుగు",
+    "jw": "Basa Jawa",
+    "gl": "Galego",
+    "km": "ខ្មែរ",
+    "da": "Dansk",
+    "ru": "Русский",
+    "ro": "Română",
+    "zh-CN": "中文 (简体)",
+    "zh-TW": "中文 (繁體)",
+    "yue": "粵語",
+    "si": "සිංහල",
+    "sk": "Slovenčina",
+    "su": "Basa Sunda",
+    "sw": "Kiswahili",
+    "sv": "Svenska",
+    "sr": "Српски",
+    "es": "Español",
+    "fr-CA": "Français (Canada)",
+    "tl": "Filipino",
+    "fi": "Suomi",
+    "vi": "Tiếng Việt",
+    "ca": "Català",
+    "hr": "Hrvatski",
+    "ko": "한국어",
+    "kn": "ಕನ್ನಡ",
+    "la": "Latina",
+    "lv": "Latviešu",
+    "lt": "Lietuvių",
+    "ml": "മലയാളം",
+    "ms": "Bahasa Melayu",
+    "mr": "मराठी",
+    "ne": "नेपाली",
+    "no": "Norsk",
+    "hi": "हिन्दी",
+    "hu": "Magyar",
+    "ha": "Hausa",
+    "nl": "Nederlands",
+    "cy": "Cymraeg",
+    "ja": "日本語",
+    "el": "Ελληνικά",
+    "iw": "עברית",
+    "et": "Eesti",
+    "eu": "Euskara",
+    "gu": "ગુજરાતી",
+    "ur": "اردو",
+}
+_LANG_LOOKUP = {code.lower(): code for code in SUPPORTED_LANGS}
+_LANG_ALIASES = {"he": "iw", "jv": "jw", "fil": "tl", "zh": "zh-CN", "zh-hans": "zh-CN", "zh-hant": "zh-TW", "nb": "no"}
+
+
 class TTSRequest(BaseModel):
     text: str
     lang: str = "ar"
@@ -88,7 +163,20 @@ async def validation_error_handler(_: Request, exc: RequestValidationError):
     )
 
 
-LANG_RE = re.compile(r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$")
+def normalize_lang(lang: str) -> str:
+    """Map a code such as "fr", "fr-FR", "zh-cn" or "he" to a supported Google TTS code."""
+    key = (lang or "ar").strip().lower().replace("_", "-") or "ar"
+    base = key.split("-")[0]
+    for candidate in (key, base):
+        if candidate in _LANG_LOOKUP:
+            return _LANG_LOOKUP[candidate]
+        if candidate in _LANG_ALIASES:
+            return _LANG_ALIASES[candidate]
+    raise TTSError(
+        400,
+        "bad_lang",
+        f"اللغة غير مدعومة: {lang}. راجع /api/languages للقائمة الكاملة.",
+    )
 
 
 def split_text_chunks(text: str, max_len: int = CHUNK_LEN) -> list[str]:
@@ -213,6 +301,11 @@ def health_check():
     }
 
 
+@app.get("/api/languages")
+def list_languages():
+    return [{"code": code, "name": name} for code, name in SUPPORTED_LANGS.items()]
+
+
 @app.post("/api/tts")
 def generate_speech(payload: TTSRequest):
     clean_text = payload.text.strip()
@@ -225,13 +318,7 @@ def generate_speech(payload: TTSRequest):
             f"النص طويل جداً ({len(clean_text)} حرف). الحد الأقصى {MAX_TEXT_LEN} حرف.",
         )
 
-    lang = (payload.lang or "ar").strip()
-    if not LANG_RE.match(lang):
-        raise TTSError(
-            400,
-            "bad_lang",
-            "رمز اللغة غير صالح. استخدم رمزاً مثل ar أو fr أو en.",
-        )
+    lang = normalize_lang(payload.lang)
 
     chunks = [c.strip() for c in split_text_chunks(clean_text) if c.strip()]
     started = time.time()

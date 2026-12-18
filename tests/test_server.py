@@ -81,3 +81,10 @@ def test_rejected_text_not_retried():
     with patch.object(server._session, "get", return_value=_resp(400)) as g:
         r = client.post("/api/tts", json={"text": "مرحبا"})
     assert g.call_count == 1 and r.json()["code"] == "provider_rejected_text"
+
+
+def test_lang_normalized_and_listed():
+    with patch.object(server._session, "get", return_value=_resp()) as g:
+        r = client.post("/api/tts", json={"text": "bonjour", "lang": "fr-FR"})
+    assert r.status_code == 200 and "tl=fr&" in g.call_args[0][0]
+    assert any(l["code"] == "ar" for l in client.get("/api/languages").json())
